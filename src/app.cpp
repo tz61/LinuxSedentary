@@ -29,6 +29,13 @@ constexpr int kActivityHintAfterSeconds = 10;
 constexpr int kCountdownChimeDelayMs = 1800;
 // Input this recent means someone is at the keyboard or mouse.
 constexpr int kRecentInputSeconds = 2;
+// Pointer movement (Manhattan distance, in pixels, from where the pointer
+// rested when the grace period ended) that voids a break. Less than this is
+// hand tremor or touchpad noise.
+constexpr int kBreakMouseThreshold = 10;
+// Mouse movement in the first seconds of a break is ignored: the pointer is
+// still settling after the click that started the break.
+constexpr int kBreakMouseGraceSeconds = 3;
 
 QDate today()
 {
@@ -113,9 +120,15 @@ void App::waitForTray()
 void App::tick()
 {
     const int idle = m_idle->idleSeconds();
-    // Moving the mouse during a break voids it.
-    if (m_scheduler.state() == Scheduler::State::OnBreak && QCursor::pos() != m_breakCursor)
-        m_scheduler.voidBreak();
+    // Moving the mouse during a break voids it, once the grace period is over.
+    // Until then the resting spot is taken again on every tick.
+    if (m_scheduler.state() == Scheduler::State::OnBreak) {
+        const int elapsed = m_scheduler.config().breakSeconds - m_scheduler.breakRemainingSeconds();
+        if (elapsed < kBreakMouseGraceSeconds)
+            m_breakCursor = QCursor::pos();
+        else if ((QCursor::pos() - m_breakCursor).manhattanLength() > kBreakMouseThreshold)
+            m_scheduler.voidBreak();
+    }
     const int inhibitCheckFrom = std::min(30, m_scheduler.config().awaySeconds / 2);
     const bool inhibited = m_settings.respectInhibit && idle >= inhibitCheckFrom && m_idle->isIdleInhibited();
     m_scheduler.tick(QDateTime::currentMSecsSinceEpoch(), idle, m_idle->isLocked(), inhibited);
@@ -226,7 +239,6 @@ void App::onBreakDue(int sittingSeconds, bool repeated)
 
 void App::onBreakStarted(int seconds)
 {
-    m_breakCursor = QCursor::pos();
     playSound(Notifier::Sound::BreakStart);
     const int length = m_settings.displaySeconds(seconds);
     if (useWindow()) {

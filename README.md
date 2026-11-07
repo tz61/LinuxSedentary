@@ -104,7 +104,8 @@ only).
 | Sounds | on |
 
 While a reminder is showing, being away for one break length is enough to
-count as the break. A timer break is void if you move the mouse during it.
+count as the break. A timer break is void if you move the mouse during it;
+a little jitter, or movement in its first few seconds, does not count.
 Pausing silences reminders but sitting time keeps counting, so you get
 reminded when the pause ends if you are overdue.
 
