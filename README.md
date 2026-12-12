@@ -21,7 +21,9 @@ at the computer for too long, and stays out of the way otherwise.
 - **Statistics:** sitting time, breaks taken (prompted or on your own),
   skips, snoozes and the longest stretch for today, and sitting per day as a
   chart of 7 or 30 days that pages back to earlier weeks or months (hover a
-  bar for its day's numbers).
+  bar for its day's numbers). A bar's colour flags the day's longest stretch
+  without a break: yellow from 1 h, orange from 1.5 h, red from 2 h, purple
+  from 3 h, gray from 4 h.
 - Snooze, skip, pause (30 min / 1 h / 2 h / until resumed), strict mode,
   start at login.
 

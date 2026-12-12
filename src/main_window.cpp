@@ -91,9 +91,10 @@ private:
     QString m_small;
 };
 
-// Sitting per day as bars. Up to two weeks each bar carries its numbers; more
-// days than that get an hour scale and dates instead, and every bar tells its
-// numbers in a tooltip.
+// Sitting per day as bars, coloured by the day's longest stretch (see
+// stretchLevel). Up to two weeks each bar carries its numbers; more days than
+// that get an hour scale and dates instead, and every bar tells its numbers in
+// a tooltip.
 class DayChart : public QWidget
 {
 public:
@@ -101,6 +102,7 @@ public:
         QDate date;
         int sittingSeconds = 0;
         int breaks = 0;
+        int longestStretch = 0; // seconds
     };
 
     explicit DayChart(QWidget *parent)
@@ -168,9 +170,11 @@ protected:
             const qreal h = area.height() * qreal(std::min(d.sittingSeconds, top)) / top;
             const QRectF bar(cx - barW / 2, area.bottom() - h, barW, h);
 
-            QColor fill = Icons::okColor();
+            // Other days are paler than today; a flagged colour less so, to stay readable.
+            const int level = stretchLevel(d.longestStretch);
+            QColor fill = Icons::stretchColor(level);
             if (!today)
-                fill.setAlphaF(0.55);
+                fill.setAlphaF(level == 0 ? 0.55 : 0.8);
             p.setPen(Qt::NoPen);
             p.setBrush(fill);
             if (h > 0.5)
@@ -344,7 +348,10 @@ private:
             ? QStringLiteral("Sitting %1").arg(Format::duration(d.sittingSeconds))
             : QStringLiteral("No sitting recorded");
         const QString breaks = d.breaks == 1 ? QStringLiteral("1 break") : QStringLiteral("%1 breaks").arg(d.breaks);
-        return QStringLiteral("<b>%1</b><br>%2 · %3").arg(date.toHtmlEscaped(), sitting, breaks);
+        QString text = QStringLiteral("<b>%1</b><br>%2 · %3").arg(date.toHtmlEscaped(), sitting, breaks);
+        if (d.longestStretch >= 60)
+            text += QStringLiteral("<br>Longest stretch %1").arg(Format::duration(d.longestStretch));
+        return text;
     }
 
     QVector<Day> m_days;
@@ -371,6 +378,34 @@ QLabel *addTile(QGridLayout *grid, int column, const QString &caption, QWidget *
     layout->addWidget(label);
     grid->addWidget(frame, 0, column);
     return value;
+}
+
+// "Longest stretch: [] under 1 h [] 1 h ... [] 4 h+", with swatches in the bars' colours.
+QWidget *stretchLegend(QWidget *parent)
+{
+    static const char *const names[kStretchLevels] = {"under 1 h", "1 h", "1.5 h", "2 h", "3 h", "4 h+"};
+    auto *legend = new QWidget(parent);
+    legend->setToolTip(QStringLiteral("A bar's colour is the longest time that day spent sitting without a break."));
+    auto *row = new QHBoxLayout(legend);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(4);
+    auto *caption = new QLabel(QStringLiteral("Longest stretch:"), legend);
+    Icons::setMuted(caption);
+    row->addWidget(caption);
+    const int side = parent->fontMetrics().height() * 2 / 3;
+    for (int level = 0; level < kStretchLevels; ++level) {
+        row->addSpacing(8);
+        auto *swatch = new QFrame(legend);
+        swatch->setFixedSize(side, side);
+        swatch->setStyleSheet(QStringLiteral("background: %1; border-radius: 2px;")
+                                  .arg(Icons::stretchColor(level).name()));
+        row->addWidget(swatch);
+        auto *name = new QLabel(QLatin1String(names[level]), legend);
+        Icons::setMuted(name);
+        row->addWidget(name);
+    }
+    row->addStretch();
+    return legend;
 }
 
 QLabel *heading(const QString &text, QWidget *parent)
@@ -506,6 +541,7 @@ MainWindow::MainWindow(Scheduler *scheduler, const History *history, const Setti
     layout->addWidget(m_chartSummary);
     m_chart = new detail::DayChart(this);
     layout->addWidget(m_chart, 1);
+    layout->addWidget(stretchLegend(this));
 
     connect(m_weekButton, &QToolButton::clicked, this, [this] { showDays(7); });
     connect(m_monthButton, &QToolButton::clicked, this, [this] { showDays(30); });
@@ -622,10 +658,17 @@ bool MainWindow::canShowEarlier() const
 void MainWindow::refreshChart(const QDate &today)
 {
     const DayWindow window = DayWindow::ending(today, m_rangeDays, m_rangeBack);
+    // Today's longest stretch may be the one still going on.
+    const Scheduler::State state = m_scheduler->state();
+    const bool sittingNow = state == Scheduler::State::Working || state == Scheduler::State::Due
+        || state == Scheduler::State::Paused;
     QVector<detail::DayChart::Day> days;
     for (QDate date = window.first; date <= window.last; date = date.addDays(1)) {
         const DayStats ds = m_history->day(date);
-        days.append({date, ds.sittingSeconds(), ds.totalBreaks()});
+        int longest = ds.longestStretch;
+        if (date == today && sittingNow)
+            longest = std::max(longest, m_scheduler->sittingSeconds());
+        days.append({date, ds.sittingSeconds(), ds.totalBreaks(), m_settings->displaySeconds(longest)});
     }
     m_chart->setDays(days, today);
 
@@ -646,12 +689,14 @@ void MainWindow::refreshChart(const QDate &today)
     } else {
         const QString breaks = totals.breaks == 1 ? QStringLiteral("1 break")
                                                   : QStringLiteral("%1 breaks").arg(totals.breaks);
+        // A duration stays on one line when the summary wraps.
+        const auto unbroken = [](int seconds) { return Format::duration(seconds).replace(QLatin1Char(' '), QChar(0x00A0)); };
         m_chartSummary->setText(
             QStringLiteral("Average %1 a day (%2 of %3 days) · %4 · longest %5")
-                .arg(Format::duration(totals.averageSeconds()))
+                .arg(unbroken(totals.averageSeconds()))
                 .arg(totals.daysWithSitting)
                 .arg(m_rangeDays)
-                .arg(breaks, Format::duration(m_settings->displaySeconds(totals.longestStretch))));
+                .arg(breaks, unbroken(m_settings->displaySeconds(totals.longestStretch))));
     }
 
     m_weekButton->setChecked(m_rangeDays == 7);

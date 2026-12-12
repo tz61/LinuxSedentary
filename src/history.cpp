@@ -127,6 +127,16 @@ void History::recordStretch(const QDate &date, int seconds)
         at(date).longestStretch = seconds;
 }
 
+int stretchLevel(int seconds)
+{
+    int level = 0;
+    for (int threshold : kStretchLevelSeconds) {
+        if (seconds >= threshold)
+            ++level;
+    }
+    return level;
+}
+
 DayWindow DayWindow::ending(const QDate &today, int length, int back)
 {
     length = std::max(1, length);

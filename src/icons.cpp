@@ -18,6 +18,24 @@ QColor dueColor() { return QColor(0xe5, 0x4b, 0x3c); }
 QColor breakColor() { return QColor(0x2d, 0x9c, 0xdb); }
 QColor idleColor() { return QColor(0x8a, 0x92, 0x9c); }
 
+QColor stretchColor(int level)
+{
+    switch (level) {
+    case 0:
+        return okColor();
+    case 1:
+        return QColor(0xe8, 0xc5, 0x2a); // yellow
+    case 2:
+        return QColor(0xf0, 0x80, 0x2a); // orange
+    case 3:
+        return dueColor();               // red
+    case 4:
+        return QColor(0xa0, 0x5c, 0xd6); // purple
+    default:
+        return QColor(0x8a, 0x8a, 0x8a); // gray
+    }
+}
+
 namespace {
 
 QColor blend(const QColor &a, const QColor &b, qreal t)

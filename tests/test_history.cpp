@@ -111,6 +111,21 @@ private Q_SLOTS:
         QCOMPARE(newYear.first, QDate(2026, 12, 28));
     }
 
+    void stretchLevels()
+    {
+        QCOMPARE(stretchLevel(0), 0);
+        QCOMPARE(stretchLevel(59 * 60), 0);
+        QCOMPARE(stretchLevel(60 * 60), 1);  // 1 h: yellow
+        QCOMPARE(stretchLevel(89 * 60), 1);
+        QCOMPARE(stretchLevel(90 * 60), 2);  // 1.5 h: orange
+        QCOMPARE(stretchLevel(120 * 60), 3); // 2 h: red
+        QCOMPARE(stretchLevel(179 * 60), 3);
+        QCOMPARE(stretchLevel(180 * 60), 4); // 3 h: purple
+        QCOMPARE(stretchLevel(239 * 60), 4);
+        QCOMPARE(stretchLevel(240 * 60), 5); // 4 h: gray
+        QCOMPARE(stretchLevel(10 * 3600), 5);
+    }
+
     void windowTotals()
     {
         History h(QStringLiteral("/nonexistent/history.json"));

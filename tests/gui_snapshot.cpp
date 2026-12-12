@@ -111,7 +111,9 @@ void fillHistory(History &h)
         for (int b = 0; b < (sitting / 3600); ++b)
             h.addBreak(d);
         h.addNaturalBreak(d);
-        h.recordStretch(d, 50 * 60);
+        // 50 min to 4 h 10: every colour of the chart turns up.
+        static const int stretchMinutes[] = {50, 65, 95, 40, 130, 190, 55, 75, 250, 45, 110};
+        h.recordStretch(d, stretchMinutes[daysAgo % 11] * 60);
     }
     h.addSkip(today);
     h.addSnooze(today);

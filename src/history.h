@@ -17,6 +17,12 @@ struct DayStats {
     bool operator==(const DayStats &other) const;
 };
 
+// How bad a day's longest continuous sitting was, in the steps the chart
+// flags: 0 under 1 h, 1 from 1 h, 2 from 1.5 h, 3 from 2 h, 4 from 3 h, 5 from 4 h.
+int stretchLevel(int seconds);
+constexpr int kStretchLevels = 6;
+constexpr int kStretchLevelSeconds[kStretchLevels - 1] = {3600, 5400, 7200, 10800, 14400};
+
 // A run of whole days shown together in the statistics chart.
 struct DayWindow {
     QDate first;

@@ -29,6 +29,9 @@ QColor warnColor();
 QColor dueColor();
 QColor breakColor();
 QColor idleColor();
+// A day's bar by its longest stretch (stretchLevel): green, yellow, orange, red,
+// purple, gray.
+QColor stretchColor(int level);
 
 // Secondary text: the text colour blended towards the background.
 // (QPalette::PlaceholderText renders invisible in some Qt 5 labels.)
