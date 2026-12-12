@@ -1,7 +1,9 @@
 #pragma once
 
 #include "history.h"
+#include "idle_monitor.h"
 #include "notifier.h"
+#include "return_detector.h"
 #include "scheduler.h"
 #include "settings.h"
 
@@ -11,8 +13,9 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 
+#include <functional>
+
 class BreakWindow;
-class IdleMonitor;
 class MainWindow;
 class QAction;
 class QMenu;
@@ -66,6 +69,9 @@ private:
     void playSound(Notifier::Sound sound);
     void playCountdownChime(bool afterBreakOver);
     void playBreakEndChimes(bool completed);
+    void waitForUser(std::function<void()> feedback);
+    void logActivity(int idle, bool inhibited, const IdleMonitor::InputReport &report);
+    void logIgnoredInput(int idle, const IdleMonitor::InputReport &report, qint64 now);
     bool useWindow() const;
     bool snoozeAllowed() const;
     QString snoozeLabel() const;
@@ -83,7 +89,25 @@ private:
     int m_trayRetries = 0;
     Scheduler::State m_prevState = Scheduler::State::Working;
     QPoint m_breakCursor;       // where the pointer was when the break started
-    bool m_chimesPending = false; // a break ended while the user was away
+    // Feedback for a break's end (chimes, popup) that waits until the user is back.
+    std::function<void()> m_onReturn;
+    ReturnDetector m_returnDetector;
+    bool m_wasAway = false;     // the scheduler was away at the previous tick
+    // State for the activity log (see logActivity).
+    int m_idleNow = 0;          // idle seconds read in the current tick
+    int m_lastIdle = 0;         // idle seconds read in the previous tick
+    bool m_inputSeen = false;   // input was seen in the previous tick
+    int m_inputTicks = 0;       // ticks of the current run of input
+    int m_inputAfterIdle = -1;  // idle seconds before a logged run of input, else -1
+    // Input that did not count while nobody was there, not logged yet (see logIgnoredInput).
+    QVector<InputActivity::DeviceSummary> m_ignoredInput;
+    int m_ignoredResets = 0;
+    qint64 m_ignoredSinceMs = 0;
+    qint64 m_ignoredLogMs = 0;
+    qint64 m_lastTickMs = 0;
+    int m_heartbeatTicks = 0;
+    int m_loggedReadFailures = 0;
+    qint64 m_readFailureLogMs = 0;
 
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_menu = nullptr;

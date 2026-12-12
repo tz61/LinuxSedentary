@@ -1,6 +1,7 @@
 #include "control_service.h"
 
 #include "app.h"
+#include "event_log.h"
 
 #include <QTimer>
 
@@ -27,6 +28,7 @@ void ControlService::ShowSettings()
 
 void ControlService::TakeBreak()
 {
+    EventLog::write("break", QStringLiteral("started by the D-Bus TakeBreak call"));
     m_app->scheduler()->startBreak();
 }
 

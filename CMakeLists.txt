@@ -37,6 +37,9 @@ add_library(sedentary_core STATIC
     src/autostart.cpp src/autostart.h
     src/exercises.cpp src/exercises.h
     src/format.cpp src/format.h
+    src/return_detector.h
+    src/event_log.cpp src/event_log.h
+    src/input_activity.cpp src/input_activity.h
 )
 target_include_directories(sedentary_core PUBLIC src)
 target_link_libraries(sedentary_core PUBLIC Qt${QT_VERSION_MAJOR}::Core)
@@ -82,7 +85,7 @@ if(SEDENTARY_BUILD_TESTS)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Test)
     if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         enable_testing()
-        foreach(test scheduler history)
+        foreach(test scheduler history return_detector event_log input_activity)
             add_executable(test_${test} tests/test_${test}.cpp)
             target_link_libraries(test_${test} PRIVATE sedentary_core Qt${QT_VERSION_MAJOR}::Test)
             add_test(NAME ${test} COMMAND test_${test})

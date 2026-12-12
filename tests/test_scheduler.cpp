@@ -260,6 +260,30 @@ private Q_SLOTS:
         QCOMPARE(sim.s.secondsUntilBreak(), 600);
     }
 
+    // One touch while away is not a return: the time away goes on until the
+    // caller says the user is really back.
+    void strayTouchWhileAwayIsNotReturn()
+    {
+        Sim sim(realisticConfig());
+        QSignalSpy natural(&sim.s, &Scheduler::naturalBreak);
+
+        sim.active(300);
+        sim.inactive(120);
+        QCOMPARE(sim.s.state(), Scheduler::State::Away);
+
+        sim.now += 1000;
+        sim.s.tick(sim.now, 0, false, false, false);
+        QCOMPARE(sim.s.state(), Scheduler::State::Away);
+        QCOMPARE(natural.count(), 0);
+
+        sim.now += 1000;
+        sim.s.tick(sim.now, 0, false, false, true);
+        QCOMPARE(sim.s.state(), Scheduler::State::Working);
+        QCOMPARE(natural.count(), 1);
+        QCOMPARE(natural.at(0).at(0).toInt(), 122); // last input to the return
+        QCOMPARE(sim.s.sittingSeconds(), 0);
+    }
+
     void shortIdleIsStillSitting()
     {
         Sim sim(realisticConfig());

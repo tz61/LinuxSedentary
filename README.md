@@ -69,7 +69,7 @@ directory is picked up automatically if there is no system Qt, or pass
 ./uninstall.sh
 ```
 
-Keeps your settings and statistics; add `--purge` to delete those too.
+Keeps your settings, statistics and log; add `--purge` to delete those too.
 
 ## Use
 
@@ -110,7 +110,10 @@ Pausing silences reminders but sitting time keeps counting, so you get
 reminded when the pause ends if you are overdue.
 
 Settings live in `~/.config/sedentary-reminder/settings.ini`, statistics in
-`~/.local/share/sedentary-reminder/history.json`.
+`~/.local/share/sedentary-reminder/history.json`, and a log of what the app did
+(reminders, breaks, sounds, idle time, screen locks, and which input device
+ended an idle stretch) in `~/.local/state/sedentary-reminder/sedentary-reminder.log`.
+The log never records which keys were pressed.
 
 Sounds are built into the program and played with the first of `paplay`,
 `pw-play`, `aplay` or `canberra-gtk-play` that works (the players need a
@@ -120,16 +123,39 @@ file, so the chimes are copied to `~/.cache/sedentary-reminder/sounds`).
 
 | Session | Source |
 | --- | --- |
-| X11 (any desktop) | XScreenSaver extension (`libXss`, loaded at runtime) |
+| X11 (any desktop) | the input devices' own events through XInput2 (`libXi`, loaded at runtime); the XScreenSaver idle counter (`libXss`) if XInput2 is missing |
 | GNOME Wayland | `org.gnome.Mutter.IdleMonitor` |
 | KDE Wayland and others | `org.freedesktop.ScreenSaver.GetSessionIdleTime` |
+
+On X11 the app judges each keyboard and mouse event itself rather than trust
+the desktop's idle counter, which anything can restart:
+
+- Key presses, clicks, scrolling and touches count as you being there.
+- Pointer movement counts once a device has moved 10 raw units (about a
+  quarter of a millimetre) within a second. A sensor or trackpoint drifting by
+  a unit or two now and then does not count.
+- A program restarting the idle counter to keep the screen on
+  (`XResetScreenSaver`, as some video players and games do) does not count.
+- Key events from the firmware's power button, sleep button and video bus do
+  not count.
+- Input made by a program through XTEST (remote desktops, `xdotool`) counts;
+  the log marks it as such.
+
+Coming back after being away takes more than one blip of input: a second run
+of input within 15 s, or 5 s of input in a row. Until then the tray keeps
+showing "z" and the sitting count does not start again.
+
+For input after a long idle, the log names the device it came from, and it
+records input that did not count, so a stray can be traced to its source.
+`SEDENTARY_NO_XINPUT=1` switches back to the plain idle counter.
 
 Screen locking is followed through the `ActiveChanged` signal of the
 freedesktop and GNOME screensaver services. A suspend shows up as a gap
 between timer ticks and counts as time away.
 
 *Idle time is not a break while an app blocks the screensaver* (off by
-default) keeps a movie from counting as a break. It is off because some
+default) keeps a movie from counting as a break; a program that keeps the
+screen on by restarting the idle counter counts as blocking it. It is off because some
 programs block the screensaver permanently, which would stop breaks from ever
 being detected; the status window shows which idle source is in use.
 
@@ -143,6 +169,9 @@ cd build && ctest --output-on-failure
 
 - `test_scheduler`, `test_history`: unit tests for the timer state machine
   and the statistics/settings files.
+- `test_input_activity`, `test_return_detector`: which input counts as someone
+  at the computer, and when someone counts as back.
+- `test_event_log`: the log file and its rotation.
 - `gui_snapshot`: renders every window and tray-icon state offscreen into
   `build/snapshots/*.png` (light and dark); it also runs as a smoke test.
 - `tools/make_sounds.py` synthesizes the chimes in `data/sounds/` (plain
@@ -158,7 +187,9 @@ Source layout:
 | --- | --- |
 | `src/scheduler.*` | tick-driven state machine: working, due, on break, away, paused |
 | `src/history.*`, `src/settings.*` | per-day statistics (JSON), settings (INI) |
-| `src/idle_monitor.*` | idle time, screen lock and inhibit detection |
+| `src/idle_monitor.*` | idle time (XInput2 devices on X11), screen lock and inhibit detection |
+| `src/input_activity.*`, `src/return_detector.h` | which input shows someone at the computer, and when they are back |
+| `src/event_log.*` | the event log |
 | `src/app.*` | wires the scheduler to tray, windows, notifications, stats |
 | `src/break_window.*` | reminder / countdown card, dimmed-screen mode |
 | `src/main_window.*` | status window with today's numbers and the 7-day chart |

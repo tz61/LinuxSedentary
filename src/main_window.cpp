@@ -1,5 +1,6 @@
 #include "main_window.h"
 
+#include "event_log.h"
 #include "format.h"
 #include "history.h"
 #include "icons.h"
@@ -263,10 +264,13 @@ MainWindow::MainWindow(Scheduler *scheduler, const History *history, const Setti
     m_pauseMenu->addAction(QStringLiteral("Until I resume"), this, [this] { m_scheduler->pause(0); });
 
     connect(m_breakButton, &QPushButton::clicked, this, [this] {
-        if (m_scheduler->state() == Scheduler::State::OnBreak)
+        if (m_scheduler->state() == Scheduler::State::OnBreak) {
+            EventLog::write("break", QStringLiteral("ended from the status window"));
             m_scheduler->endBreak();
-        else
+        } else {
+            EventLog::write("break", QStringLiteral("started from the status window"));
             m_scheduler->startBreak();
+        }
     });
     connect(m_resetButton, &QPushButton::clicked, m_scheduler, &Scheduler::reset);
     connect(m_pauseButton, &QPushButton::clicked, this, [this] {

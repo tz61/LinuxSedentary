@@ -11,6 +11,7 @@ BUILD_DIR="${BUILD_DIR:-$SRC_DIR/build-release}"
 PREFIX="${PREFIX:-$HOME/.local}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 
 QT_DIR=""
 AUTOSTART=""   # on, off or empty (ask when interactive)
@@ -37,7 +38,7 @@ Options:
   --no-desktop-icon  do not put a shortcut on the desktop
   --skip-tests     do not build or run the tests
   --uninstall      remove the installed files (keeps settings and statistics)
-  --purge          with --uninstall: also delete settings and statistics
+  --purge          with --uninstall: also delete settings, statistics and the log
   -h, --help       show this help
 EOF
 }
@@ -192,14 +193,14 @@ uninstall() {
     refresh_menus
 
     if [ "$PURGE" = 1 ]; then
-        for d in "$CONFIG_HOME/$APP" "$DATA_HOME/$APP"; do
+        for d in "$CONFIG_HOME/$APP" "$DATA_HOME/$APP" "$STATE_HOME/$APP"; do
             if [ -d "$d" ]; then
                 rm -rf -- "$d"
                 info "removed $d"
             fi
         done
     else
-        info "Kept settings ($CONFIG_HOME/$APP) and statistics ($DATA_HOME/$APP)."
+        info "Kept settings ($CONFIG_HOME/$APP), statistics ($DATA_HOME/$APP) and the log ($STATE_HOME/$APP)."
         info "Run ./install.sh --uninstall --purge to delete them as well."
     fi
     step "Done"

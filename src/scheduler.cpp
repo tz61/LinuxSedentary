@@ -43,7 +43,7 @@ void Scheduler::setConfig(const SchedulerConfig &config)
         setState(State::Working);
 }
 
-void Scheduler::tick(qint64 nowMs, int idleSeconds, bool locked, bool idleInhibited)
+void Scheduler::tick(qint64 nowMs, int idleSeconds, bool locked, bool idleInhibited, bool userBack)
 {
     if (!m_started) {
         m_started = true;
@@ -81,7 +81,7 @@ void Scheduler::tick(qint64 nowMs, int idleSeconds, bool locked, bool idleInhibi
     }
 
     if (m_state == State::Away) {
-        if (inactiveMs < m_awayThresholdMs)
+        if (userBack && inactiveMs < m_awayThresholdMs)
             leaveAway(nowMs);
         return;
     }

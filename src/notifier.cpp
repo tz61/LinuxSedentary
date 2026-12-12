@@ -1,5 +1,7 @@
 #include "notifier.h"
 
+#include "event_log.h"
+
 #include <QApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -79,6 +81,7 @@ void playWith(const QString &file, int index)
         process->start(exe, players().at(index).args + QStringList{file});
         return;
     }
+    EventLog::write("sound", QStringLiteral("no sound player worked, beeping instead"));
     QApplication::beep();
 }
 
@@ -157,6 +160,7 @@ void Notifier::setTray(QSystemTrayIcon *tray)
 void Notifier::show(const QString &summary, const QString &body, const QVector<Action> &actions,
                     Urgency urgency, int timeoutMs)
 {
+    EventLog::write("notify", summary);
     if (!m_serverAvailable) {
         if (m_tray && m_tray->isVisible()) {
             const auto icon = urgency == Urgency::Critical ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information;
@@ -213,6 +217,7 @@ QString Notifier::soundFile(Sound sound)
 
 void Notifier::play(Sound sound)
 {
+    EventLog::write("sound", QLatin1String(soundName(sound)));
     const QString file = soundFile(sound);
     if (file.isEmpty())
         QApplication::beep();

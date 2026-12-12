@@ -40,7 +40,10 @@ public:
     // keyboard/mouse input. locked: the screen locker is active.
     // idleInhibited: an application (e.g. a video player) blocks the
     // screensaver, so a lack of input does not mean the user left.
-    void tick(qint64 nowMs, int idleSeconds, bool locked, bool idleInhibited = false);
+    // userBack: the caller has confirmed that the user is at the computer again.
+    // While away, the time away only ends with it, so a single stray input does
+    // not restart the sitting count.
+    void tick(qint64 nowMs, int idleSeconds, bool locked, bool idleInhibited = false, bool userBack = true);
 
     State state() const { return m_state; }
     bool isPaused() const { return m_paused; }
