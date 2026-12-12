@@ -84,6 +84,66 @@ private Q_SLOTS:
         QVERIFY(!h.days().contains(today.addDays(-31)));
     }
 
+    void dayWindows()
+    {
+        const QDate today(2026, 12, 11);
+        const DayWindow week = DayWindow::ending(today, 7, 0);
+        QCOMPARE(week.first, QDate(2026, 12, 5));
+        QCOMPARE(week.last, today);
+        QCOMPARE(week.length(), 7);
+        QVERIFY(week.contains(today));
+
+        // The week before: 13 to 7 days ago, right up against the last 7 days.
+        const DayWindow weekBefore = DayWindow::ending(today, 7, 1);
+        QCOMPARE(weekBefore.last, QDate(2026, 12, 4));
+        QCOMPARE(weekBefore.first, QDate(2026, 11, 28));
+        QVERIFY(!weekBefore.contains(today));
+
+        const DayWindow month = DayWindow::ending(today, 30, 0);
+        QCOMPARE(month.first, QDate(2026, 11, 12));
+        QCOMPARE(month.length(), 30);
+        const DayWindow monthBefore = DayWindow::ending(today, 30, 1);
+        QCOMPARE(monthBefore.last, QDate(2026, 11, 11));
+        QCOMPARE(monthBefore.first, QDate(2026, 10, 13));
+
+        // Across a year boundary.
+        const DayWindow newYear = DayWindow::ending(QDate(2027, 1, 3), 7, 0);
+        QCOMPARE(newYear.first, QDate(2026, 12, 28));
+    }
+
+    void windowTotals()
+    {
+        History h(QStringLiteral("/nonexistent/history.json"));
+        const QDate today(2026, 12, 11);
+        h.addSitting(today, 2 * 3600 * 1000);
+        h.addBreak(today);
+        h.addNaturalBreak(today);
+        h.recordStretch(today, 1800);
+        h.addSitting(today.addDays(-3), 4 * 3600 * 1000);
+        h.recordStretch(today.addDays(-3), 3000);
+        h.addSitting(today.addDays(-4), 30 * 1000); // under a minute: not a day of sitting
+        h.addSitting(today.addDays(-7), 9 * 3600 * 1000); // the week before
+        h.addBreak(today.addDays(-7));
+
+        const WindowTotals week = h.totals(DayWindow::ending(today, 7, 0));
+        QCOMPARE(week.sittingMs, qint64(6 * 3600 * 1000 + 30 * 1000));
+        QCOMPARE(week.daysWithSitting, 2);
+        QCOMPARE(week.averageSeconds(), (6 * 3600 + 30) / 2);
+        QCOMPARE(week.breaks, 2);
+        QCOMPARE(week.longestStretch, 3000);
+
+        const WindowTotals before = h.totals(DayWindow::ending(today, 7, 1));
+        QCOMPARE(before.sittingMs, qint64(9 * 3600 * 1000));
+        QCOMPARE(before.breaks, 1);
+
+        const WindowTotals empty = h.totals(DayWindow::ending(today, 7, 5));
+        QCOMPARE(empty.sittingMs, qint64(0));
+        QCOMPARE(empty.averageSeconds(), 0);
+
+        QCOMPARE(h.firstDay(), today.addDays(-7));
+        QVERIFY(!History(QStringLiteral("/nonexistent/x.json")).firstDay().isValid());
+    }
+
     void corruptFileLoadsEmpty()
     {
         QTemporaryDir dir;

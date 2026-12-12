@@ -127,6 +127,30 @@ void History::recordStretch(const QDate &date, int seconds)
         at(date).longestStretch = seconds;
 }
 
+DayWindow DayWindow::ending(const QDate &today, int length, int back)
+{
+    length = std::max(1, length);
+    back = std::max(0, back);
+    DayWindow w;
+    w.last = today.addDays(-qint64(length) * back);
+    w.first = w.last.addDays(-(length - 1));
+    return w;
+}
+
+WindowTotals History::totals(const DayWindow &window) const
+{
+    WindowTotals t;
+    for (auto it = m_days.lowerBound(window.first); it != m_days.end() && it.key() <= window.last; ++it) {
+        const DayStats &d = it.value();
+        t.sittingMs += d.sittingMs;
+        if (d.sittingMs >= 60'000)
+            ++t.daysWithSitting;
+        t.breaks += d.totalBreaks();
+        t.longestStretch = std::max(t.longestStretch, d.longestStretch);
+    }
+    return t;
+}
+
 void History::prune(const QDate &today, int keepDays)
 {
     const QDate oldest = today.addDays(-keepDays);

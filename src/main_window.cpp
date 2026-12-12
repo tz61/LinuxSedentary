@@ -8,7 +8,9 @@
 #include "scheduler.h"
 #include "settings.h"
 
+#include <QButtonGroup>
 #include <QCloseEvent>
+#include <QHelpEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -17,9 +19,12 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 namespace detail {
 
@@ -86,7 +91,10 @@ private:
     QString m_small;
 };
 
-class WeekChart : public QWidget
+// Sitting per day as bars. Up to two weeks each bar carries its numbers; more
+// days than that get an hour scale and dates instead, and every bar tells its
+// numbers in a tooltip.
+class DayChart : public QWidget
 {
 public:
     struct Day {
@@ -95,50 +103,70 @@ public:
         int breaks = 0;
     };
 
-    explicit WeekChart(QWidget *parent)
+    explicit DayChart(QWidget *parent)
         : QWidget(parent)
     {
         setMinimumHeight(190);
     }
 
-    void setDays(const QVector<Day> &days)
+    void setDays(const QVector<Day> &days, const QDate &today)
     {
         m_days = days;
+        m_today = today;
         update();
     }
 
 protected:
+    bool event(QEvent *e) override
+    {
+        if (e->type() == QEvent::ToolTip) {
+            auto *help = static_cast<QHelpEvent *>(e);
+            const int i = dayAt(help->pos().x());
+            if (i < 0) {
+                QToolTip::hideText();
+                e->ignore();
+            } else {
+                QToolTip::showText(help->globalPos(), tooltip(m_days.at(i)), this, slotRect(i).toRect());
+            }
+            return true;
+        }
+        return QWidget::event(e);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
         if (m_days.isEmpty())
             return;
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const QFontMetrics fm(font());
-        const int labelH = fm.height() * 2 + 6;
-        const int valueH = fm.height() + 4;
-        const QRect plot = rect().adjusted(4, valueH, -4, -labelH);
-
-        int maxSeconds = 4 * 3600;
-        for (const Day &d : m_days)
-            maxSeconds = std::max(maxSeconds, d.sittingSeconds);
-
-        const qreal slot = qreal(plot.width()) / m_days.size();
-        const qreal barW = std::min<qreal>(slot * 0.56, 44);
+        const QRect area = plot();
+        const int top = topSeconds();
+        const qreal slot = slotWidth();
         const QColor text = palette().color(QPalette::WindowText);
         const QColor muted = Icons::mutedText(palette());
-        QColor gridColor = palette().color(QPalette::Mid);
-        gridColor.setAlphaF(0.4);
+        // Lines are tinted from the text colour: the theme's mid tone can be the
+        // window's own colour in dark themes (Breeze Dark), and lines drawn with it vanish.
+        const QColor axisColor = tinted(text, 0.45);
 
-        p.setPen(QPen(gridColor, 1));
-        p.drawLine(plot.bottomLeft(), plot.bottomRight());
+        if (dense())
+            drawScale(p, area, top, muted);
+        p.setPen(QPen(axisColor, 1));
+        p.drawLine(area.bottomLeft(), area.bottomRight());
+
+        const QFont small = scaled(font(), 0.85, false);
+        const qreal barW = dense() ? std::max<qreal>(2, slot * 0.62) : std::min<qreal>(slot * 0.56, 44);
+        const qreal radius = dense() ? std::min<qreal>(3, barW / 2) : 5;
+        const QFontMetrics fm(font());
+        const int valueH = fm.height() + 4;
+        const int dayLabelEvery = dense() ? std::max(1, int(std::ceil((QFontMetrics(small).horizontalAdvance(QStringLiteral("30")) + 3) / slot))) : 1;
+        qreal monthLabelEnd = -1;
 
         for (int i = 0; i < m_days.size(); ++i) {
             const Day &d = m_days.at(i);
-            const bool today = i == m_days.size() - 1;
-            const qreal cx = plot.left() + slot * (i + 0.5);
-            const qreal h = plot.height() * qreal(d.sittingSeconds) / maxSeconds;
-            const QRectF bar(cx - barW / 2, plot.bottom() - h, barW, h);
+            const bool today = d.date == m_today;
+            const qreal cx = area.left() + slot * (i + 0.5);
+            const qreal h = area.height() * qreal(std::min(d.sittingSeconds, top)) / top;
+            const QRectF bar(cx - barW / 2, area.bottom() - h, barW, h);
 
             QColor fill = Icons::okColor();
             if (!today)
@@ -146,34 +174,181 @@ protected:
             p.setPen(Qt::NoPen);
             p.setBrush(fill);
             if (h > 0.5)
-                p.drawRoundedRect(bar, 5, 5);
+                p.drawRoundedRect(bar, radius, radius);
+
+            QFont bold = font();
+            bold.setBold(true);
+            if (dense()) {
+                // Day of the month under the bars (every few days when they are narrow),
+                // and the month's name where one starts.
+                if (today || (m_days.size() - 1 - i) % dayLabelEvery == 0) {
+                    p.setPen(QPen(axisColor, 1));
+                    p.drawLine(QPointF(cx, area.bottom()), QPointF(cx, area.bottom() + 3));
+                    QFont f = small;
+                    f.setBold(today);
+                    p.setFont(f);
+                    p.setPen(today ? text : muted);
+                    p.drawText(QRectF(cx - slot, area.bottom() + 5, slot * 2, fm.height()), Qt::AlignCenter,
+                               QString::number(d.date.day()));
+                }
+                const bool monthStart = d.date.day() == 1;
+                const bool firstLabel = i == 0 && !startsMonthSoon(0);
+                if (monthStart || firstLabel) {
+                    const QString month = QLocale().monthName(d.date.month(), QLocale::ShortFormat);
+                    const qreal x = cx - slot / 2;
+                    if (x > monthLabelEnd) {
+                        p.setFont(small);
+                        p.setPen(muted);
+                        const QRectF box(x, area.bottom() + 4 + fm.height(), QFontMetrics(small).horizontalAdvance(month) + 2,
+                                         fm.height());
+                        p.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, month);
+                        monthLabelEnd = box.right() + 4;
+                    }
+                }
+                continue;
+            }
 
             p.setPen(today ? text : muted);
             p.setFont(font());
-            if (d.sittingSeconds >= 60) {
-                const int minutes = d.sittingSeconds / 60;
-                const QString value = minutes >= 60
-                    ? QStringLiteral("%1h%2").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
-                    : QStringLiteral("%1m").arg(minutes);
-                p.drawText(QRectF(cx - slot / 2, bar.top() - valueH, slot, valueH), Qt::AlignCenter, value);
-            }
+            if (d.sittingSeconds >= 60)
+                p.drawText(QRectF(cx - slot / 2, bar.top() - valueH, slot, valueH), Qt::AlignCenter,
+                           shortDuration(d.sittingSeconds));
 
-            QFont dayFont = font();
-            dayFont.setBold(today);
-            p.setFont(dayFont);
+            p.setFont(today ? bold : font());
             p.setPen(today ? text : muted);
-            const QString name = today ? QStringLiteral("Today") : QLocale().dayName(d.date.dayOfWeek(), QLocale::ShortFormat);
-            p.drawText(QRectF(cx - slot / 2, plot.bottom() + 4, slot, fm.height()), Qt::AlignCenter, name);
+            const QString name = today ? QStringLiteral("Today")
+                                       : QStringLiteral("%1 %2")
+                                             .arg(QLocale().dayName(d.date.dayOfWeek(), QLocale::ShortFormat))
+                                             .arg(d.date.day());
+            p.drawText(QRectF(cx - slot / 2, area.bottom() + 4, slot, fm.height()), Qt::AlignCenter, name);
             p.setFont(font());
             p.setPen(muted);
             const QString breaks = d.breaks == 1 ? QStringLiteral("1 break") : QStringLiteral("%1 breaks").arg(d.breaks);
-            p.drawText(QRectF(cx - slot / 2, plot.bottom() + 4 + fm.height(), slot, fm.height()), Qt::AlignCenter,
+            p.drawText(QRectF(cx - slot / 2, area.bottom() + 4 + fm.height(), slot, fm.height()), Qt::AlignCenter,
                        breaks);
         }
     }
 
 private:
+    bool dense() const { return m_days.size() > 14; }
+
+    // Room for the hour labels on the left (dense), the values on top (not
+    // dense) and two rows of labels at the bottom.
+    QRect plot() const
+    {
+        const QFontMetrics fm(font());
+        const int labelH = fm.height() * 2 + 6;
+        if (dense()) {
+            const int axis = QFontMetrics(scaled(font(), 0.85, false)).horizontalAdvance(QStringLiteral("24h")) + 12;
+            return rect().adjusted(axis, fm.height() / 2 + 2, -4, -labelH);
+        }
+        return rect().adjusted(4, fm.height() + 4, -4, -labelH);
+    }
+
+    qreal slotWidth() const { return qreal(plot().width()) / std::max(1, int(m_days.size())); }
+
+    QRectF slotRect(int i) const
+    {
+        const QRect area = plot();
+        return QRectF(area.left() + slotWidth() * i, 0, slotWidth(), height());
+    }
+
+    int dayAt(int x) const
+    {
+        const QRect area = plot();
+        if (m_days.isEmpty() || x < area.left() || x >= area.right())
+            return -1;
+        return std::clamp(int((x - area.left()) / slotWidth()), 0, int(m_days.size()) - 1);
+    }
+
+    // Hours in whole steps of the scale, at least 4.
+    int scaleStepHours() const
+    {
+        const int hours = (maxSeconds() + 3599) / 3600;
+        return hours <= 6 ? 1 : hours <= 12 ? 2 : 4;
+    }
+
+    int maxSeconds() const
+    {
+        int most = 4 * 3600;
+        for (const Day &d : m_days)
+            most = std::max(most, d.sittingSeconds);
+        return most;
+    }
+
+    // The value the top of the plot stands for.
+    int topSeconds() const
+    {
+        if (!dense())
+            return maxSeconds();
+        const int step = scaleStepHours();
+        const int hours = (maxSeconds() + 3599) / 3600;
+        return ((hours + step - 1) / step) * step * 3600;
+    }
+
+    static QColor tinted(QColor color, qreal alpha)
+    {
+        color.setAlphaF(alpha);
+        return color;
+    }
+
+    // Hour lines across the plot with a tick and a label at the left; fainter
+    // lines halfway between them when they are more than an hour apart.
+    void drawScale(QPainter &p, const QRect &area, int top, const QColor &muted) const
+    {
+        const QColor text = palette().color(QPalette::WindowText);
+        const QColor major = tinted(text, 0.2);
+        const QColor minor = tinted(text, 0.09);
+        const QColor tick = tinted(text, 0.45);
+        const int step = scaleStepHours();
+        const auto yOf = [&](int seconds) { return area.bottom() - area.height() * qreal(seconds) / top; };
+        p.setFont(scaled(font(), 0.85, false));
+        if (step > 1) {
+            p.setPen(QPen(minor, 1));
+            for (int s = step * 1800; s < top; s += step * 3600)
+                p.drawLine(QPointF(area.left(), yOf(s)), QPointF(area.right(), yOf(s)));
+        }
+        for (int h = step; h * 3600 <= top; h += step) {
+            const qreal y = yOf(h * 3600);
+            p.setPen(QPen(major, 1));
+            p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
+            p.setPen(QPen(tick, 1));
+            p.drawLine(QPointF(area.left() - 4, y), QPointF(area.left(), y));
+            p.setPen(muted);
+            p.drawText(QRectF(0, y - 10, area.left() - 8, 20), Qt::AlignRight | Qt::AlignVCenter,
+                       QStringLiteral("%1h").arg(h));
+        }
+    }
+
+    // A month starts within the first few days: its own label goes there instead.
+    bool startsMonthSoon(int from) const
+    {
+        for (int i = from + 1; i < std::min(int(m_days.size()), from + 4); ++i) {
+            if (m_days.at(i).date.day() == 1)
+                return true;
+        }
+        return false;
+    }
+
+    static QString shortDuration(int seconds)
+    {
+        const int minutes = seconds / 60;
+        return minutes >= 60 ? QStringLiteral("%1h%2").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
+                             : QStringLiteral("%1m").arg(minutes);
+    }
+
+    static QString tooltip(const Day &d)
+    {
+        const QString date = QLocale().toString(d.date, QLocale::LongFormat);
+        const QString sitting = d.sittingSeconds >= 60
+            ? QStringLiteral("Sitting %1").arg(Format::duration(d.sittingSeconds))
+            : QStringLiteral("No sitting recorded");
+        const QString breaks = d.breaks == 1 ? QStringLiteral("1 break") : QStringLiteral("%1 breaks").arg(d.breaks);
+        return QStringLiteral("<b>%1</b><br>%2 · %3").arg(date.toHtmlEscaped(), sitting, breaks);
+    }
+
     QVector<Day> m_days;
+    QDate m_today;
 };
 
 } // namespace detail
@@ -290,11 +465,53 @@ MainWindow::MainWindow(Scheduler *scheduler, const History *history, const Setti
     m_skippedToday = addTile(tiles, 3, QStringLiteral("skipped / snoozed"), this);
     layout->addLayout(tiles);
 
-    // Week.
+    // Sitting per day: 7 or 30 days, paged back a window at a time.
     layout->addSpacing(4);
-    layout->addWidget(heading(QStringLiteral("Last 7 days"), this));
-    m_chart = new detail::WeekChart(this);
+    auto *chartBar = new QHBoxLayout;
+    chartBar->setSpacing(4);
+    m_chartHeading = heading(QString(), this);
+    chartBar->addWidget(m_chartHeading);
+    chartBar->addStretch();
+    const auto toolButton = [this](const QString &text, const QString &tip) {
+        auto *b = new QToolButton(this);
+        b->setText(text);
+        b->setToolTip(tip);
+        b->setAutoRaise(false);
+        return b;
+    };
+    m_weekButton = toolButton(QStringLiteral("7 days"), QStringLiteral("A week at a time"));
+    m_monthButton = toolButton(QStringLiteral("30 days"), QStringLiteral("30 days at a time"));
+    auto *range = new QButtonGroup(this);
+    for (QToolButton *b : {m_weekButton, m_monthButton}) {
+        b->setCheckable(true);
+        range->addButton(b);
+        chartBar->addWidget(b);
+    }
+    chartBar->addSpacing(10);
+    m_earlierButton = toolButton(QString(), QString());
+    m_earlierButton->setArrowType(Qt::LeftArrow);
+    m_laterButton = toolButton(QString(), QString());
+    m_laterButton->setArrowType(Qt::RightArrow);
+    m_latestButton = toolButton(QStringLiteral("Latest"), QString());
+    const int buttonHeight = m_weekButton->sizeHint().height();
+    for (QToolButton *b : {m_earlierButton, m_laterButton})
+        b->setFixedSize(buttonHeight, buttonHeight);
+    chartBar->addWidget(m_earlierButton);
+    chartBar->addWidget(m_laterButton);
+    chartBar->addWidget(m_latestButton);
+    layout->addLayout(chartBar);
+    m_chartSummary = new QLabel(this);
+    m_chartSummary->setWordWrap(true);
+    Icons::setMuted(m_chartSummary);
+    layout->addWidget(m_chartSummary);
+    m_chart = new detail::DayChart(this);
     layout->addWidget(m_chart, 1);
+
+    connect(m_weekButton, &QToolButton::clicked, this, [this] { showDays(7); });
+    connect(m_monthButton, &QToolButton::clicked, this, [this] { showDays(30); });
+    connect(m_earlierButton, &QToolButton::clicked, this, [this] { showDays(m_rangeDays, m_rangeBack + 1); });
+    connect(m_laterButton, &QToolButton::clicked, this, [this] { showDays(m_rangeDays, m_rangeBack - 1); });
+    connect(m_latestButton, &QToolButton::clicked, this, [this] { showDays(m_rangeDays, 0); });
 
     m_footer = new QLabel(this);
     Icons::setMuted(m_footer);
@@ -380,17 +597,72 @@ void MainWindow::refresh()
     m_longestToday->setText(Format::duration(s.displaySeconds(longest)));
     m_skippedToday->setText(QStringLiteral("%1 / %2").arg(d.skipped).arg(d.snoozed));
 
-    QVector<detail::WeekChart::Day> days;
-    for (int i = 6; i >= 0; --i) {
-        const QDate date = today.addDays(-i);
-        const DayStats ds = m_history->day(date);
-        days.append({date, ds.sittingSeconds(), ds.totalBreaks()});
-    }
-    m_chart->setDays(days);
+    refreshChart(today);
 
     m_footer->setText(QStringLiteral("Idle detection: %1%2")
                           .arg(m_idle->backendName(),
                                s.fastMode ? QStringLiteral(" · fast mode (minutes last one second)") : QString()));
+}
+
+void MainWindow::showDays(int days, int back)
+{
+    m_rangeDays = days == 30 ? 30 : 7;
+    m_rangeBack = std::max(0, back);
+    refreshChart(QDate::currentDate());
+}
+
+// There are older records than the window shows.
+bool MainWindow::canShowEarlier() const
+{
+    const QDate first = m_history->firstDay();
+    return first.isValid()
+        && first < DayWindow::ending(QDate::currentDate(), m_rangeDays, m_rangeBack).first;
+}
+
+void MainWindow::refreshChart(const QDate &today)
+{
+    const DayWindow window = DayWindow::ending(today, m_rangeDays, m_rangeBack);
+    QVector<detail::DayChart::Day> days;
+    for (QDate date = window.first; date <= window.last; date = date.addDays(1)) {
+        const DayStats ds = m_history->day(date);
+        days.append({date, ds.sittingSeconds(), ds.totalBreaks()});
+    }
+    m_chart->setDays(days, today);
+
+    if (m_rangeBack == 0) {
+        m_chartHeading->setText(QStringLiteral("Last %1 days").arg(m_rangeDays));
+    } else {
+        // "Nov 28 – Dec 4"; with the year when it is not this year's.
+        const bool withYear = window.first.year() != today.year() || window.last.year() != today.year();
+        const QString format = withYear ? QStringLiteral("MMM d, yyyy") : QStringLiteral("MMM d");
+        m_chartHeading->setText(QStringLiteral("%1 – %2")
+                                    .arg(QLocale().toString(window.first, format),
+                                         QLocale().toString(window.last, format)));
+    }
+
+    const WindowTotals totals = m_history->totals(window);
+    if (totals.daysWithSitting == 0) {
+        m_chartSummary->setText(QStringLiteral("Nothing recorded for these days."));
+    } else {
+        const QString breaks = totals.breaks == 1 ? QStringLiteral("1 break")
+                                                  : QStringLiteral("%1 breaks").arg(totals.breaks);
+        m_chartSummary->setText(
+            QStringLiteral("Average %1 a day (%2 of %3 days) · %4 · longest %5")
+                .arg(Format::duration(totals.averageSeconds()))
+                .arg(totals.daysWithSitting)
+                .arg(m_rangeDays)
+                .arg(breaks, Format::duration(m_settings->displaySeconds(totals.longestStretch))));
+    }
+
+    m_weekButton->setChecked(m_rangeDays == 7);
+    m_monthButton->setChecked(m_rangeDays == 30);
+    const QString span = m_rangeDays == 7 ? QStringLiteral("7 days") : QStringLiteral("30 days");
+    m_earlierButton->setToolTip(QStringLiteral("The %1 before").arg(span));
+    m_laterButton->setToolTip(QStringLiteral("The %1 after").arg(span));
+    m_latestButton->setToolTip(QStringLiteral("The last %1").arg(span));
+    m_earlierButton->setEnabled(canShowEarlier());
+    m_laterButton->setEnabled(m_rangeBack > 0);
+    m_latestButton->setEnabled(m_rangeBack > 0);
 }
 
 void MainWindow::showEvent(QShowEvent *event)

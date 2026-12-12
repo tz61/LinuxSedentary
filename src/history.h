@@ -17,6 +17,29 @@ struct DayStats {
     bool operator==(const DayStats &other) const;
 };
 
+// A run of whole days shown together in the statistics chart.
+struct DayWindow {
+    QDate first;
+    QDate last;
+
+    // The `length` days that end `back` windows before today: back 0 is the
+    // last `length` days with today, back 1 the `length` days before those.
+    static DayWindow ending(const QDate &today, int length, int back);
+    int length() const { return int(first.daysTo(last)) + 1; }
+    bool contains(const QDate &date) const { return date >= first && date <= last; }
+};
+
+// What a window of days adds up to.
+struct WindowTotals {
+    qint64 sittingMs = 0;
+    int daysWithSitting = 0;  // days with at least a minute of sitting
+    int breaks = 0;
+    int longestStretch = 0;   // seconds
+
+    // Sitting per day, over the days with sitting.
+    int averageSeconds() const { return daysWithSitting > 0 ? int(sittingMs / 1000 / daysWithSitting) : 0; }
+};
+
 // Per-day statistics, persisted as JSON.
 class History
 {
@@ -33,6 +56,9 @@ public:
 
     DayStats day(const QDate &date) const { return m_days.value(date); }
     const QMap<QDate, DayStats> &days() const { return m_days; }
+    // The earliest day with a record; invalid when there is none.
+    QDate firstDay() const { return m_days.isEmpty() ? QDate() : m_days.firstKey(); }
+    WindowTotals totals(const DayWindow &window) const;
 
     void addSitting(const QDate &date, qint64 ms);
     void addBreak(const QDate &date);

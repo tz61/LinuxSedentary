@@ -89,20 +89,40 @@ void trayStrip(const QString &name)
     }
 }
 
+// The last 7 days as below, and 63 days before them with a made-up but steady
+// pattern: lighter weekends, a gap of a few days away.
+constexpr int kHistoryDays = 70;
+
 void fillHistory(History &h)
 {
     const QDate today = QDate::currentDate();
-    const int sitting[] = {5 * 3600, 6 * 3600 + 1200, 2 * 3600, 0, 7 * 3600 + 300, 4 * 3600, 3 * 3600 + 900};
-    for (int i = 0; i < 7; ++i) {
-        const QDate d = today.addDays(i - 6);
-        h.addSitting(d, qint64(sitting[i]) * 1000);
-        for (int b = 0; b < (sitting[i] / 3600); ++b)
+    const int lastWeek[] = {5 * 3600, 6 * 3600 + 1200, 2 * 3600, 0, 7 * 3600 + 300, 4 * 3600, 3 * 3600 + 900};
+    for (int i = 0; i < kHistoryDays; ++i) {
+        const QDate d = today.addDays(i - (kHistoryDays - 1));
+        const int daysAgo = kHistoryDays - 1 - i;
+        int sitting = 0;
+        if (daysAgo < 7)
+            sitting = lastWeek[6 - daysAgo];
+        else if (daysAgo < 40 || daysAgo > 44)
+            sitting = (d.dayOfWeek() >= 6 ? 3600 : 4 * 3600) + (daysAgo * 1931) % (3 * 3600);
+        if (sitting == 0)
+            continue;
+        h.addSitting(d, qint64(sitting) * 1000);
+        for (int b = 0; b < (sitting / 3600); ++b)
             h.addBreak(d);
         h.addNaturalBreak(d);
         h.recordStretch(d, 50 * 60);
     }
     h.addSkip(today);
     h.addSnooze(today);
+}
+
+void check(bool ok, const char *what)
+{
+    if (!ok) {
+        std::fprintf(stderr, "FAIL %s\n", what);
+        ++g_failures;
+    }
 }
 
 void tickActive(Scheduler &s, qint64 &now, int seconds)
@@ -158,6 +178,21 @@ void snapshots(const QString &theme)
     scheduler.pause(25 * 60);
     main.refresh();
     saveWidget(&main, QStringLiteral("main-paused-") + theme);
+
+    // The chart: the week before, the last 30 days, the 30 before those, and
+    // no paging past the oldest record.
+    check(main.canShowEarlier(), "older weeks can be shown");
+    main.showDays(7, 1);
+    saveWidget(&main, QStringLiteral("main-week-before-") + theme);
+    main.showDays(30, 0);
+    saveWidget(&main, QStringLiteral("main-30-days-") + theme);
+    main.showDays(30, 1);
+    saveWidget(&main, QStringLiteral("main-30-days-before-") + theme);
+    check(main.canShowEarlier(), "a third window of 30 days holds the oldest records");
+    main.showDays(30, 2);
+    check(!main.canShowEarlier(), "nothing older than the oldest record");
+    main.showDays(7, 0);
+    check(main.shownDays() == 7 && main.shownBack() == 0, "back to the last 7 days");
 
     SettingsDialog dialog(settings);
     dialog.show();

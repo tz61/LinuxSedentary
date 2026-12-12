@@ -19,7 +19,9 @@ at the computer for too long, and stays out of the way otherwise.
 - **Tray icon** shows the minutes left until the next break as a ring;
   it turns amber, then red, and blue during a break.
 - **Statistics:** sitting time, breaks taken (prompted or on your own),
-  skips, snoozes and the longest stretch, for today and the last 7 days.
+  skips, snoozes and the longest stretch for today, and sitting per day as a
+  chart of 7 or 30 days that pages back to earlier weeks or months (hover a
+  bar for its day's numbers).
 - Snooze, skip, pause (30 min / 1 h / 2 h / until resumed), strict mode,
   start at login.
 
@@ -192,7 +194,7 @@ Source layout:
 | `src/event_log.*` | the event log |
 | `src/app.*` | wires the scheduler to tray, windows, notifications, stats |
 | `src/break_window.*` | reminder / countdown card, dimmed-screen mode |
-| `src/main_window.*` | status window with today's numbers and the 7-day chart |
+| `src/main_window.*` | status window with today's numbers and the 7/30-day chart |
 | `src/notifier.*` | freedesktop notifications with actions, sound playback |
 | `src/control_service.*`, `src/main.cpp` | D-Bus single instance and command line |
 | `install.sh` | per-user build and install |
